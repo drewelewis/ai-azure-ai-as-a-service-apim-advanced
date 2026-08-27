@@ -1,0 +1,38 @@
+# Certificates and keystores - never commit private keys
+*.p12
+*.pfx
+*.cer
+*.crt
+*.key
+
+# Azure CLI / azd
+.azure/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# scripts/ local config — subscription IDs and resource names, never commit
+scripts/platform.env
+
+# Node
+node_modules/
+
+# Editor
+.vscode/
+
+# Azurite (local Azure Storage emulator) — never commit emulator data files
+__azurite_db_blob*.json
+__azurite_db_blob_extent*.json
+
+# ARM template output — compiled from Bicep, not source of truth
+infrastructure/bicep/*.json
+!infrastructure/bicep/main.parameters.json
+infrastructure/bicep/*.bicepparam
+infrastructure/bicep/.copilot-status.txt
+
+# Stale/working copies of test scripts (canonical versions are in load_tests/)
+tests/*.ps1
+tests/scripts/
