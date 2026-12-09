@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1120" viewBox="0 0 1000 1120" style="max-width:100%;height:auto" role="img" aria-labelledby="title description">
+  <title id="title">Two-region APIM design with Azure Front Door</title>
+  <desc id="description">Proposed active/passive design. Clients reach Azure Front Door through one hostname. Front Door normally routes to East US and fails over to West US. Each region has a separate Application Gateway WAF, internal APIM service, private endpoint, and Foundry account. Both regions are fully provisioned.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="userSpaceOnUse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#172b4d"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="1120" fill="#ffffff"/>
+  <g font-family="Segoe UI, Arial, sans-serif" fill="#172b4d" text-anchor="middle">
+    <text x="500" y="46" font-size="32" font-weight="700">Two independent regional APIM services</text>
+    <text x="500" y="78" font-size="21">Proposed design - active / passive shown</text>
+
+    <rect x="300" y="104" width="400" height="80" rx="12" fill="#f1f5f9" stroke="#334155" stroke-width="2"/>
+    <text x="500" y="137" font-size="26" font-weight="700">Applications / SDKs</text>
+    <text x="500" y="165" font-size="21">One HTTPS hostname</text>
+    <path d="M500 184 V216" stroke="#172b4d" stroke-width="3" marker-end="url(#arrow)"/>
+
+    <rect x="245" y="222" width="510" height="92" rx="12" fill="#172b4d"/>
+    <text x="500" y="259" font-size="29" font-weight="700" fill="#ffffff">Azure Front Door</text>
+    <text x="500" y="291" font-size="22" fill="#ffffff">Global routing + health probes</text>
+
+    <path d="M400 314 V345 H260 V398" fill="none" stroke="#172b4d" stroke-width="4" marker-end="url(#arrow)"/>
+    <path d="M600 314 V345 H740 V398" fill="none" stroke="#172b4d" stroke-width="4" stroke-dasharray="10 7" marker-end="url(#arrow)"/>
+    <rect x="69" y="354" width="382" height="34" fill="#ffffff"/>
+    <rect x="549" y="354" width="382" height="34" fill="#ffffff"/>
+    <text x="260" y="379" font-size="23" font-weight="700">Priority 1 - normal traffic</text>
+    <text x="740" y="379" font-size="23" font-weight="700">Priority 2 - failover</text>
+
+    <rect x="40" y="402" width="440" height="610" rx="16" fill="#eff6ff" stroke="#1d4ed8" stroke-width="3"/>
+    <rect x="520" y="402" width="440" height="610" rx="16" fill="#f0fdf4" stroke="#15803d" stroke-width="3"/>
+    <text x="260" y="441" font-size="27" font-weight="700">EAST US - ACTIVE</text>
+    <text x="740" y="441" font-size="27" font-weight="700">WEST US - STANDBY</text>
+
+    <rect x="62" y="456" width="396" height="410" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2" stroke-dasharray="6 5"/>
+    <rect x="542" y="456" width="396" height="410" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2" stroke-dasharray="6 5"/>
+
+    <rect x="85" y="478" width="350" height="86" rx="10" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <rect x="565" y="478" width="350" height="86" rx="10" fill="#dbeafe" stroke="#1d4ed8" stroke-width="2"/>
+    <text x="260" y="514" font-size="25" font-weight="700">Application Gateway</text>
+    <text x="260" y="545" font-size="22">WAF + HTTPS ingress</text>
+    <text x="740" y="514" font-size="25" font-weight="700">Application Gateway</text>
+    <text x="740" y="545" font-size="22">WAF + HTTPS ingress</text>
+
+    <path d="M260 564 V599 M740 564 V599" stroke="#172b4d" stroke-width="3" marker-end="url(#arrow)"/>
+    <rect x="85" y="609" width="350" height="92" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <rect x="565" y="609" width="350" height="92" rx="10" fill="#ccfbf1" stroke="#0f766e" stroke-width="2"/>
+    <text x="260" y="646" font-size="28" font-weight="700">APIM service A</text>
+    <text x="260" y="679" font-size="22">Internal API gateway</text>
+    <text x="740" y="646" font-size="28" font-weight="700">APIM service B</text>
+    <text x="740" y="679" font-size="22">Internal API gateway</text>
+
+    <path d="M260 701 V757 M740 701 V757" stroke="#172b4d" stroke-width="3" marker-end="url(#arrow)"/>
+    <rect x="145" y="713" width="230" height="29" fill="#ffffff"/>
+    <rect x="625" y="713" width="230" height="29" fill="#ffffff"/>
+    <text x="260" y="735" font-size="20">Managed identity</text>
+    <text x="740" y="735" font-size="20">Managed identity</text>
+    <rect x="85" y="767" width="350" height="54" rx="10" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
+    <rect x="565" y="767" width="350" height="54" rx="10" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
+    <text x="260" y="801" font-size="24" font-weight="700">Private endpoint</text>
+    <text x="740" y="801" font-size="24" font-weight="700">Private endpoint</text>
+    <text x="260" y="851" font-size="20">East US VNet / dedicated subnets</text>
+    <text x="740" y="851" font-size="20">West US VNet / dedicated subnets</text>
+
+    <path d="M260 866 V896 M740 866 V896" stroke="#172b4d" stroke-width="3" marker-end="url(#arrow)"/>
+    <rect x="85" y="906" width="350" height="82" rx="10" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
+    <rect x="565" y="906" width="350" height="82" rx="10" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
+    <text x="260" y="940" font-size="26" font-weight="700">Foundry - East US</text>
+    <text x="260" y="970" font-size="21">Private access only</text>
+    <text x="740" y="940" font-size="26" font-weight="700">Foundry - West US</text>
+    <text x="740" y="970" font-size="21">Private access only</text>
+
+    <text x="500" y="1051" font-size="22" font-weight="700">Separate Application Gateway + APIM in EACH region</text>
+    <text x="500" y="1085" font-size="21">Both stacks ready for full load. Front Door probes both origins.</text>
+  </g>
+</svg>

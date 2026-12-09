@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-09
+
+### Added
+
+- Added `apim-redundancy-guide.md` documenting independent regional APIM services versus Premium multi-region gateways, DR and business-continuity benefits, active/passive blue/green releases, and networking, credential, state, capacity, and recovery safeguards. Documentation only; regional redundancy remains a proposed design.
+
+### Changed
+
+- Fact-checked `apim-redundancy-guide.md` against Microsoft documentation and current Bicep; clarified standby release exposure, temporary DR tradeoffs, routing rollback propagation, automatic failback, APIM revisions, tier-policy testing, origin restrictions, caching, affinity, and workload recovery requirements. Added supporting references; no runtime infrastructure or policies changed.
+- Strengthened `apim-redundancy-guide.md` with shared-policy failure isolation, independent policy-version rollout, custom Front Door readiness checks, synthetic-test integration boundaries, probe security/cost safeguards, and Microsoft references. Documentation only; health checks and routing automation remain proposed.
+- Expanded `apim-redundancy-guide.md` with detailed benefit explanations after the architecture diagram, including active/active and active/passive operation, blue/green release steps, canary constraints, rollback, maintenance, and independent regional control. Documentation only.
+- Improved diagram readability in `apim-redundancy-guide.md` by replacing Mermaid with the responsive, high-contrast `images/apim-regional-redundancy.svg` and a full-size link.
+- Replaced the text topology in `apim-redundancy-guide.md` with a color-coded Mermaid diagram showing Front Door, separate regional Application Gateways and APIM services, VNets, and Foundry private endpoints; added active/active, active/passive, and blue/green origin-priority guidance. Documentation only.
+
 ## 2026-08-26
 
 ### Fixed

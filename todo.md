@@ -40,6 +40,15 @@
 
 ## Done
 
+### 2026-12-09
+
+- [x] Fact-checked and refined `apim-redundancy-guide.md` against Microsoft references and current Bicep, correcting candidate eligibility, rollback propagation, automatic failback, latency selection, and policy/revision boundaries; expanded probe, origin security, caching, affinity, and recovery guidance. Heading/table/link/fence/ASCII/whitespace and SVG XML checks passed; the read-only delivery audit reported no findings. Documentation only; no live failover, deployment, commit, or push performed.
+- [x] Expanded `apim-redundancy-guide.md` with shared-policy blast-radius comparisons, staged policy-version isolation, custom readiness-probe contracts, authenticated synthetic checks, probe security/cost limits, and Microsoft references. Reviewed the content against Microsoft policy, multi-region, and health-probe guidance; checked local links and whitespace. Documentation only; no health endpoint, routing automation, deployment, or push performed.
+- [x] Expanded `apim-redundancy-guide.md` after the diagram with explanations of DR, active/passive continuity, active/active utilization, blue/green releases, canary eligibility, rollback, maintenance, and management-plane isolation. Reviewed the content and checked local links, headings, and whitespace. Documentation only; no push or deployment performed.
+- [x] Replaced the Mermaid diagram with `images/apim-regional-redundancy.svg`, embedded and linked at full size from `apim-redundancy-guide.md`, with larger labels, a fixed white background, high contrast, and responsive sizing. Checked SVG XML, local links, and browser rendering. Documentation only.
+- [x] Added a color-coded Mermaid architecture diagram and Front Door routing-mode table to `apim-redundancy-guide.md`, distinguishing the regional Application Gateways, independent APIM services, VNets, and Foundry private endpoints. Reviewed the diagram source and checked Markdown fences, local links, and whitespace; visual rendering was not checked. Documentation only.
+- [x] Added `apim-redundancy-guide.md` covering independent regional APIM benefits, active/passive DR, blue/green releases, and continuity safeguards; distinguished the proposal from the currently declared platform and Premium multi-region gateways. Reviewed the guide and checked local links and whitespace. Documentation only; no infrastructure deployed.
+
 ### 2026-08-26
 
 - [x] Made Azure Load Testing launch and polling subscription-stable and fail with actionable diagnostics when repeated data-plane reads fail.
