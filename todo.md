@@ -40,6 +40,11 @@
 
 ## Done
 
+### 2026-12-16
+
+- [x] Made `apim-redundancy-guide.md` deployment-state agnostic: replaced repository assessments and implementation-file links with a dependency independence checklist, conditional failure scenarios, and illustrative regional/reference designs, including routing and health-check guidance. Preserved all 31 risks and 16 research reference definitions; checked scope wording, headings, tables, local links/anchors, references, fences, ASCII, and whitespace. Documentation only.
+- [x] Expanded `apim-redundancy-guide.md` with 31 single-region risks, declared dependency exposure, mitigation limits, recovery/backup constraints, and business acceptance criteria, supported by 16 additional Microsoft references. Corrected the distinction between an empty explicit zone selection and Premium automatic zone support. Checked source evidence, risk IDs, headings, tables, local links/anchors, reference definitions, fences, ASCII, and whitespace. Documentation only; no live inventory, failover exercise, recovery automation, or Azure changes performed.
+
 ### 2026-12-09
 
 - [x] Fact-checked and refined `apim-redundancy-guide.md` against Microsoft references and current Bicep, correcting candidate eligibility, rollback propagation, automatic failback, latency selection, and policy/revision boundaries; expanded probe, origin security, caching, affinity, and recovery guidance. Heading/table/link/fence/ASCII/whitespace and SVG XML checks passed; the read-only delivery audit reported no findings. Documentation only; no live failover, deployment, commit, or push performed.

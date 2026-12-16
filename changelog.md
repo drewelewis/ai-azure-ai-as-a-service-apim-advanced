@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-16
+
+### Changed
+
+- Expanded `apim-redundancy-guide.md` with a source-backed, 31-item single-region risk register covering regional/network failures, shared changes, identity/certificates, capacity/quota, retries, state, telemetry, and business continuity. Added declared dependency exposure, mitigation boundaries, recovery/backup limitations, single-region acceptance criteria, and 16 Microsoft references; clarified Premium automatic zone support. Documentation only; no runtime infrastructure or policies changed.
+- Reframed `apim-redundancy-guide.md` as deployment-independent architectural guidance: replaced repository-specific assessments with dependency checks and conditional examples, removed implementation-state claims and template links, and labeled regional topology/routing examples as illustrative. Retained the risk register and Microsoft references. Documentation only.
+
 ## 2026-12-09
 
 ### Added

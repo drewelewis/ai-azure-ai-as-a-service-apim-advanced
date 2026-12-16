@@ -1,26 +1,36 @@
 # APIM Regional Redundancy Guide
 
-Fact-checked against the Microsoft references below and the repository's Bicep
-on 2026-12-09. Current-state statements describe source declarations, not a live
-Azure inventory or a completed failover exercise.
+This deployment-independent guide compares architectural choices, single-region
+risks, and multiregion safeguards for APIM-based AI gateways. It does not assess
+any particular environment or assume which components are deployed. Topologies,
+region names, and operating modes are illustrative.
 
-## Recommendation and current state
+Single-region risk research checked against the Microsoft references below on
+2026-12-16; multiregion routing/release guidance reviewed on 2026-12-09. Confirm
+service capabilities and limits when applying the guidance.
 
-For stronger disaster recovery (DR), business continuity, and release isolation,
-the proposed design is **two independent APIM services, one in each region**,
+For the decision discussion, start with the
+[single-region risk register](#single-region-risk-register),
+[limits of common mitigations](#what-common-mitigations-do-and-do-not-solve), and
+[single-region acceptance criteria](#when-a-single-region-design-can-be-accepted).
+
+## Architecture choices and recommendation
+
+For workloads requiring regional disaster recovery (DR), business continuity,
+and independent release boundaries, a reference design is
+**two independent APIM services, one in each region**,
 operating active/passive behind a single globally routed client hostname.
 
-This is a proposed architecture, not functionality currently deployed by this
-guide. The repository currently declares one Premium APIM service and two Foundry
-accounts. APIM supports optional zone configuration, but the top-level module
-currently uses its defaults of one scale unit and no configured availability
-zones. Both Foundry private endpoints are placed in the primary-region VNet.
-Backend redundancy alone therefore does not provide an independent regional
-gateway path.
+This is not the only valid choice. A zone-resilient single-region design can fit
+accepted regional-outage tolerance, while Premium's built-in multiregion gateways
+can provide regional gateway resilience without independently managed services.
+Choose according to recovery objectives, release-isolation needs, dependency
+placement, capacity, and operational capability.
 
-See [top-level wiring](infrastructure/bicep/main.bicep),
-[APIM configuration](infrastructure/bicep/apim-gateway.bicep), and
-[Foundry and private endpoints](infrastructure/bicep/foundry-hub-project.bicep).
+Backend redundancy alone does not provide an independent regional gateway path.
+For example, two Foundry accounts in different regions still share a failure
+dependency if both can be reached only through one region's ingress, gateway, or
+private network. Evaluate the complete client-to-model path, not account count.
 
 ## Two meanings of multi-region
 
@@ -40,6 +50,241 @@ continue serving their last configuration if the primary region is unavailable.
 Internal-VNet deployments still need customer-managed regional traffic routing.
 Two independent services are recommended here for **separate release boundaries**,
 not because Premium multi-region lacks regional gateway failover capability.
+
+## Risks and concerns of a single-region gateway
+
+**A regional AI backend is useful only while clients can reach it through a
+working, governed gateway path.** A healthy secondary Foundry account cannot
+rescue requests that cannot reach APIM, cross its VNet, resolve the backend, or
+complete gateway authentication.
+
+Here, "single region" means **one regional ingress and APIM path**, not that every
+resource or inference operation exists in that region. Multiple Foundry accounts
+or `GlobalStandard` deployments do not by themselves change the gateway's regional
+footprint. Conversely, one APIM service with gateways in two regions is not a
+single-region gateway.
+
+The concerns below are failure scenarios and architectural consequences, not
+claims that an outage has occurred or estimates of its probability. Some are
+specific to regional concentration; others are shared-service risks whose impact
+is harder to contain without an independently usable path. Prioritize them by
+business impact, not by assuming every scenario is equally likely.
+
+### Dependency independence checklist
+
+Use these questions to evaluate any candidate architecture or existing
+deployment. They identify what must be established, not findings about a
+particular platform.
+
+| Dependency | What to establish | Why it matters |
+|---|---|---|
+| APIM | Gateway locations, service boundaries, unit count, supported zone behavior, and capacity after a failure. | Built-in redundancy and zone support must not be confused with regional independence, release isolation, or spare capacity. |
+| Ingress | Public/private entry points, regional placement, WAF/listener configuration, health routing, and surviving capacity. | A regional Application Gateway can be zone-resilient without providing another regional entry point. Its autoscaling does not scale APIM or Foundry. |
+| Backend connectivity | Independent regional VNets, routes, private endpoints, egress, and DNS resolution for every recovery path. | Remote models can remain healthy but unreachable if their only usable path crosses the failed region. |
+| TLS dependency | Certificate availability, trust, renewal, vault access, and recovery for each ingress path. | Key Vault's built-in protections do not independently recover gateways or their networking; shared certificate errors can affect every region. |
+| Telemetry | Placement and recovery of ingestion, query access, alerts, and external availability detection. | A regional incident can impair investigation. Workbooks are views over data, not another copy of it. |
+| Backend routing | Supported failure triggers, retry safety, circuit-state scope, readiness signals, and failback behavior. | Backend fallback is not gateway DR. A narrow status-code trigger or shared circuit flag can miss outages or redirect unrelated traffic. |
+| Model portfolio | Required model identities/versions, deployment types, failover capacity, quota scope, state dependencies, and permitted processing locations. | Matching deployment definitions do not prove independent quota, usable capacity, state recovery, or equivalent behavior. |
+
+APIM Premium (classic) has built-in compute redundancy, and Microsoft describes
+automatic zone support in supported regions, including a single unit's
+underlying compute distributed across two zones. An empty explicit zone selection
+is not proof of no zone resilience. Confirm applicability and surviving capacity;
+automatic zone support is not regional DR. See
+[APIM reliability guidance][ms-apim-reliability].
+
+Azure Private DNS zones are global resources. The concern is incorrect records,
+links, or resolver/reachability dependencies, not the zone itself residing in one
+Azure region. A private endpoint is located with its VNet even when its target
+service is elsewhere; see
+[private endpoint properties][ms-private-endpoints].
+
+### Single-region risk register
+
+#### Regional, ingress, and network failures
+
+| ID | Risk or concern | Impact with only one regional path | Risk reduction and remaining limit |
+|---|---|---|---|
+| R01 | Region-wide disruption | Loss of regional networking, power, or multiple services can interrupt every LOB using this gateway. Healthy remote models do not provide an entry point. | A ready alternate end-to-end regional path reduces dependence on regional restoration. More units or zones in the same region do not cover regional loss. |
+| R02 | Zone failure and reduced capacity | Surviving gateway resources can become overloaded even when platform failover works; in-flight requests on failed resources can be lost. | Confirm each dependency's zone behavior and maintain capacity after the expected loss. Premium automatic zone support is valuable, but one logical unit is not a promise of unchanged throughput after failure. |
+| R03 | Regional ingress failure | A listener, public IP path, Application Gateway configuration, or WAF false positive can make APIM inaccessible while APIM and Foundry remain healthy. | Test the public client path and retain known-good ingress configuration. A second backend or APIM scale unit does not replace the only regional ingress. |
+| R04 | Shared VNet, routing, firewall, or egress dependency | A bad NSG/route change or loss of required service connectivity can affect all backend routes or prevent gateway management/authentication. | Map the actual path and required endpoints. Place recovery networking in the recovery region; do not make a remote gateway depend on a transit hub or private endpoint only reachable through the failed region. |
+| R05 | DNS or endpoint-address errors | Wrong private records, links, forwarding, or stale client resolution can prevent service access despite healthy resources. | Test resolution from each runtime and recovery location. Use deliberate split-horizon DNS and regional records; avoid conflicting private endpoint records. Another region alone does not repair shared DNS misconfiguration. |
+| R06 | Partial failures and misleading health | APIM liveness can pass while a product policy, model, identity path, or streaming operation fails. A green resource status can delay incident declaration. | Combine ingress readiness with authenticated per-tier/model synthetics and external client observations. Define which failures warrant regional evacuation versus isolating one workload. |
+
+Microsoft documents [APIM's zone and region failure behavior][ms-apim-reliability]
+and that [Application Gateway v2 is a single-region service][ms-appgw-reliability].
+Its zone redundancy is meaningful protection, not an independent regional
+ingress. See also the [custom health-check design](#custom-health-checks-route-away-from-a-broken-policy)
+later in this guide.
+
+#### Changes, management, security, and recovery dependencies
+
+| ID | Risk or concern | Impact with only one regional path | Risk reduction and remaining limit |
+|---|---|---|---|
+| R07 | Valid but faulty policy/API release | A shared authentication, routing, transformation, or quota defect can affect every inheriting API and LOB at once. | Test positive/negative paths, use API revisions where appropriate, and stage shared changes. Independent services help only if one retains known-good configuration. Premium regional gateways share policy definitions. |
+| R08 | Planned maintenance and operator changes | There is nowhere independent to move traffic before changing the only network, ingress, or gateway stack. | Preserve headroom, stage changes, and use supported maintenance settings. Do not equate this risk with routine Premium maintenance requiring downtime: Azure uses rolling updates to preserve service. |
+| R09 | Management-plane impairment or overlapping operations | Existing gateway traffic might continue, but scaling, network repair, provisioning, or urgent configuration changes can be delayed. | Separate control-plane from request-path monitoring and preconfigure recovery. Another infrastructure operation cannot necessarily start while APIM is updating; policy/API operations have different availability. |
+| R10 | Cold rebuild and deployment dependencies | Recovery can depend on ARM/resource providers, regional capacity, deployment identities, source access, templates, certificate material, and approvals that are unavailable during the incident. | Keep deployable artifacts and a tested recovery workflow accessible outside the failed environment. A preprovisioned alternate path removes many incident-time creation dependencies; IaC alone does not. |
+| R11 | Resource recreation changes identity and addresses | A replacement APIM system-assigned identity has a new principal ID; network addresses and service-specific hostnames can also differ. Foundry RBAC or client allowlists can reject the replacement. | Reconcile identities, role assignments, DNS, backend targets, and permitted addresses through Bicep. Preserve a stable client hostname and exercise replacement credentials; matching resource names do not prove restored access. |
+| R12 | Certificate expiry, revocation, or Key Vault configuration failure | The only HTTPS listener can become unusable. Incorrect vault permissions/firewall rules or a deleted/disabled certificate can disable the listener. | Monitor expiry and listener health; test rotation, trust, and vault access. Locally installed certificates mean a transient Key Vault connectivity failure is not automatically an immediate listener outage. |
+| R13 | Subscription-key and authorization recovery | Recreating subscription IDs need not reproduce generated keys. Failed rotation, missing RBAC, or an incorrect policy can strand all callers or one tier. | Define secure credential recovery/distribution, overlap rotations, and test real product-scoped subscriptions. Never solve availability by disabling authentication or bypassing APIM. |
+| R14 | Compromise, deletion, or broad automation mistakes | All LOBs share the same gateway configuration and permissions boundary; an operator or pipeline mistake can remove the only working path. | Use least privilege, approvals, protected artifacts, recoverable configuration, and appropriate Bicep-owned deletion safeguards. A second region with the same overprivileged pipeline or defective release can fail too. |
+| R15 | Shared identity, subscription, or governance failures | Token acquisition/authorization problems, subscription restrictions, or broad Azure Policy changes can affect traffic or recovery even if the region is healthy. | Map scope and test permitted recovery actions in advance. Separate APIM identities reduce service-scoped coupling, not shared-tenant or subscription-wide failure; caching is not indefinite identity independence. |
+
+Sources: [APIM scaling and concurrent-operation limits][ms-apim-scaling],
+[managed identity lifecycle][ms-apim-identity],
+[Foundry recovery responsibilities][ms-foundry-resilience], and
+[Application Gateway certificate handling][ms-appgw-certificates].
+Microsoft specifically distinguishes listener-disabling
+[Key Vault configuration errors from transient connectivity problems][ms-appgw-listeners].
+Key Vault has automatic zone redundancy in supported regions and
+Microsoft-managed regional recovery in eligible paired regions, but that
+regional recovery is best-effort and can be delayed; it is not a
+customer-controlled low-RTO guarantee. See [Key Vault reliability][ms-keyvault-reliability].
+
+#### Capacity, performance, and AI-service concentration
+
+| ID | Risk or concern | Impact with only one regional path | Risk reduction and remaining limit |
+|---|---|---|---|
+| R16 | Shared gateway saturation and noisy neighbors | Bursty LOB traffic, large payloads, complex policies, or long-lived streams compete for the same gateway resources. Per-subscription RPM/TPM limits do not reserve connection, CPU, or memory capacity. | Load-test the aggregate portfolio and concurrent streams; reserve headroom and prioritize critical work. Scaling only Application Gateway does not increase APIM capacity. |
+| R17 | Slow or unsuccessful emergency scaling | Demand can exceed the only stack before new capacity is ready; a regional incident can also constrain scale-out or replacement. | Provision required reserve capacity beforehand. Microsoft notes APIM infrastructure changes can take 15 minutes or longer, and new capacity during a zone/region outage is not guaranteed. |
+| R18 | Model quota or compute capacity shortage | A model can throttle even while the gateway is healthy. A second account, deployment name, or region is not proof of extra independent quota or available compute. | Confirm the exact model/version/deployment-type quota scope and allocated capacity. Distinguish quota entitlement, deployment allocation, and actual service capacity; test sustained load and review provisioned options where justified. |
+| R19 | Incomplete backend failover contract | A design that switches backends only on HTTP `429`, for example, can miss timeouts, connection failures, or `5xx`; a failed secondary can exhaust its alternatives. Requests can still fail through a healthy gateway. | Define and test failure handling by status/error type and operation safety. Backend fallback must not be presented as complete model-service DR. |
+| R20 | Retry storms and recovery overload | SDK, application, and gateway retries can multiply calls, token spending, and concurrency against the same impaired stack; queued work can overwhelm it after recovery. | Use one coordinated retry budget, backoff with jitter, supported retry hints, deadlines, circuit breaking, and bounded admission. Restore backlogs gradually instead of releasing them all at once. |
+| R21 | Geographic latency and cross-region dependency | Distant clients traverse the sole gateway region; secondary-backend use adds another cross-region leg. Tail latency and streaming time-to-first-byte can degrade. | Measure representative client-to-model paths, p95/p99 latency, and stream completion. A second gateway improves locality only when backend routing and other dependencies also support it. |
+| R22 | Model/version/feature concentration | A model retirement, incompatible API, content-filter setting, or unavailable regional SKU can block recovery or change behavior. A same-name alias is not a compatibility guarantee. | Track exact model identity, version, settings, and API support; validate fallback quality and embeddings compatibility before an incident. Do not substitute a different model silently. |
+| R23 | Mistaking global inference for end-to-end DR | `GlobalStandard` can use broader inference capacity, but a regional account access path, ingress, private networking, and state still need recovery. | Verify deployment-type behavior separately from gateway resilience. Microsoft warns that a primary-region interruption affects traffic initially routed there, including Global Standard and Data Zone Standard deployments. |
+
+Sources: [APIM throughput and scaling considerations][ms-apim-scaling],
+[Foundry quota scopes][ms-foundry-quotas],
+[deployment types and regional interruption caveats][ms-model-deployments], and
+[transient-fault/retry guidance][ms-transient-faults].
+
+**Quota scope is changing and must be checked, not assumed.** Microsoft's current
+quota documentation describes subscription-level pooled quotas rolling out by
+model and deployment type, including Global Standard pools across regions and
+Data Zone Standard pools within a data zone. Do not assume the same model in East
+and West always has two unrelated regional quota pools. Configured capacity
+numbers alone are not a live quota or failover-capacity attestation.
+
+#### State, observability, compliance, and business continuity
+
+| ID | Risk or concern | Impact with only one regional path | Risk reduction and remaining limit |
+|---|---|---|---|
+| R24 | Lost access to stateful AI work | Threads, stored responses, uploaded files, vector stores, or long-running jobs might remain tied to an unavailable backend. A mirrored model is not mirrored application state. | Inventory only the stateful features each workload actually uses. Define supported replication, restoration, affinity, or restart/loss acceptance for each; APIM provides none automatically. |
+| R25 | Interrupted streams and ambiguous outcomes | A lost connection can leave the client unsure whether inference completed or a tool performed an action. Replaying can duplicate business side effects or incur more token cost. | Define operation-specific idempotency, durable application records, deduplication, and reconciliation. Generic retries do not resume arbitrary token streams or guarantee exactly-once tool execution. |
+| R26 | Volatile cache/counter loss | Circuit flags, caches, and approximate counters can change after failure or recreation, causing premature primary reuse, cold-cache bursts, or altered observed allowances. | Treat internal cache as disposable. Define accounting/circuit semantics and durable billing evidence separately; regional redundancy does not make all counters globally synchronized. |
+| R27 | Monitoring and audit blind spots | Logs, queries, alerts, or the operator's access path can be impaired during the same incident; missing token telemetry can complicate reconciliation. | Use out-of-region detection and accessible incident channels. Design regional monitoring or supported replication/export per data type; log retention is not geo-replication or a no-loss audit guarantee. |
+| R28 | Recovery tooling and human dependencies | The jumpbox, test agents, dashboard, pipeline, operator credentials, or sole responder can be unavailable with the production region. | Keep runbooks, artifacts, incident communications, and authorized recovery access independently usable. Assign decision authority and cross-train responders; do not depend on the failed gateway to diagnose itself. |
+| R29 | Residency and approved failover restrictions | Emergency routing to an unapproved region/model deployment can violate internal controls or contractual requirements. A single account region does not establish inference-processing residency. | Approve processing, storage, telemetry, and recovery locations before failure. The permitted recovery geography can constrain available models and achievable RTO; region pairing does not create workload failover automatically. |
+| R30 | Business loss, backlog, and contractual exposure | All dependent LOBs can lose productivity together, miss batch deadlines, or breach customer commitments. Support effort and delayed work continue after the gateway is restored. | Quantify critical flows, acceptable degraded/manual operation, recovery priority, downtime/backlog cost, and communication duties. Provider service credits are not business continuity or compensation for all consequential loss. |
+| R31 | Undemonstrated recovery and unsafe failback | Untested rebuild assumptions or premature restoration can cause a second outage, inconsistent state, or overloaded clients repeatedly switching paths. | Rehearse approved failure scenarios, restore, drain, replay, and failback; record measured results and blockers. Existence of templates, a backend failover load test, or a second model endpoint is not a regional DR exercise. |
+
+Sources: [Foundry state and recovery responsibilities][ms-foundry-resilience],
+[stateful features and processing/storage location][ms-foundry-privacy],
+[APIM cache/counter behavior][ms-apim-reliability], and
+[workload reliability targets][ms-reliability-targets].
+
+Log Analytics [workspace replication][ms-log-replication] is an explicit paid
+configuration, not implied by retention. Its documented limitations include
+unsupported Application Insights over Log Analytics workspaces, no automatic
+replication of alert rules, and no copying of logs ingested before replication
+was enabled. Do not prescribe it as a complete DR fix for workspace-based
+Application Insights. Assess diagnostics, application telemetry, alerts, and
+external availability detection separately.
+
+### What common mitigations do and do not solve
+
+| Control or design | What it improves | What remains |
+|---|---|---|
+| More APIM units in one region | Throughput and tolerance of reduced compute capacity. | Regional loss, shared policies, ingress, networking, and management dependencies. |
+| Automatic or explicitly configured zone redundancy | Resilience to a datacenter/zone failure within a supported region. | Region-wide disruption and defects shared across zones; surviving-capacity requirements and interrupted in-flight requests. |
+| Two Foundry accounts or global inference deployment | Backend placement/capacity options, subject to quota scope and routing. | The only regional gateway/ingress path and backend-specific state. |
+| Retries and circuit breaking | Some transient failures and avoiding repeated calls to a failing dependency. | Prolonged loss of the only path, unsafe replay, and insufficient surviving capacity. |
+| IaC, version control, and configuration backups | Repeatable reconstruction and recovery points for covered configuration. | Incident-time availability of capacity, secrets, state, networking, identities, tooling, and an acceptable measured RTO. |
+| One Premium service with multiregion gateways | Regional gateway continuity when local dependencies and client routing work. | Primary management-plane dependency and synchronized policy-release exposure. |
+| Two independent regional stacks | Alternate request path and separate deployment/identity boundaries. | Common-mode identity, DNS, quota, governance, data, or automation failures, plus additional operating complexity. |
+
+**Single region is not synonymous with a single VM or no high availability.**
+Premium APIM has built-in compute redundancy, and Application Gateway and Key
+Vault have their own in-region protections. The unresolved issue is the scope of
+failure they cover and whether the business can tolerate losing the entire
+regional path. Likewise, adding two regions does not by itself prove a better
+outcome if configuration, credentials, data recovery, or operations are weaker.
+
+### Recovery timing and data protection need separate decisions
+
+For a single-region incident, the choices might be to wait for regional recovery
+or rebuild elsewhere. Neither has a credible short recovery time merely because
+Bicep exists. A recovery estimate must account for **detection, decision/approval,
+access restoration, provisioning or repair, configuration/credential/data
+recovery, routing convergence, and validation**. Some stages can overlap; measure
+the end-to-end result rather than adding optimistic task estimates.
+
+Microsoft documents APIM infrastructure updates taking **15 minutes or longer**.
+That is not a guaranteed creation/restore time, an outage-duration prediction, or
+a workload's RTO. An update is not automatically a gateway outage, and an
+unavailable control plane does not automatically stop an otherwise healthy
+gateway.
+
+An APIM backup is also **not a complete platform backup**. Microsoft's
+[backup/restore documentation][ms-apim-backup] states that backups expire after
+30 days and omit, among other items, custom TLS/CA certificates, VNet integration
+settings, managed identity configuration, Azure Monitor diagnostic configuration,
+protocol/cipher settings, analytics usage data, and developer portal content.
+An APIM backup does not include Foundry state or the surrounding regional stack.
+The target tier and storage access constraints must also be satisfied.
+
+If a deployment definition or subscription catalog records only IDs and metadata,
+it does not preserve APIM-generated key values. Define how clients keep working
+after reconstruction without committing keys or certificate private material.
+Track separate recovery points for configuration, subscription credentials,
+workload state, external
+tool side effects, and audit evidence; an "RPO of zero" for one does not establish
+it for the others.
+
+These are design requirements, not instructions to restore resources manually.
+Define recovery through the approved declarative deployment workflow and
+exercise backup, platform restore, regional failover, and credential recovery
+before relying on them. Their presence or readiness cannot be inferred from an
+architecture description.
+
+### When a single-region design can be accepted
+
+A well-operated, zone-resilient single-region platform can be a reasonable choice
+for development, noncritical workloads, or workloads with an explicitly accepted
+regional-outage tolerance. It can cost less and avoid the complexity of
+cross-region credentials, routing, state, and releases. Some regulated workloads
+also have a restricted set of approved locations. These are tradeoffs to record,
+not evidence that regional recovery will be fast.
+
+For a shared LOB gateway, accept a single-region design only after named
+business and technical owners record the following decisions and evidence:
+
+| Decision | Required evidence or explicit acceptance |
+|---|---|
+| Impact and scope | Inventory critical LOB flows and shared dependencies; accept that one regional-path failure can affect all of them simultaneously. |
+| Availability and performance | Define client-observed success, correctness, latency, throttling, and streaming objectives. Do not substitute the APIM SLA for an end-to-end platform SLO. |
+| Downtime and data tolerance | Set workload-specific RTO/RPO and maximum backlog age. If recovery might depend on regional restoration, explicitly accept that duration is not controlled by the platform team. |
+| In-region resilience | Confirm actual zone support/configuration for each dependency and demonstrate representative capacity with reduced resources; do not infer placement or headroom solely from source defaults. |
+| Recovery readiness | Demonstrate a supported recovery path with accessible artifacts, certificate/credential handling, permissions, model availability/capacity, and representative client checks; record timing and unresolved blockers. |
+| Client and state safety | Prove bounded retries, deadlines, state ownership, safe replay/reconciliation, and honest degraded behavior. Identify functionality that cannot continue through an outage. |
+| Detection and incident response | Detect outages outside the failure domain, retain usable investigation/communication paths, and identify responders, recovery authority, LOB prioritization, and failback approval. |
+| Cost and reassessment | Compare redundancy cost with downtime, lost work, recovery labor, backlog, and compliance exposure. Set review/drill frequency and triggers such as onboarding a critical LOB or tightening recovery targets. |
+
+Use the [Microsoft reliability-target guidance][ms-reliability-targets] to keep
+SLOs, contractual SLAs, RTO, and RPO distinct. Provider availability commitments
+have scope and conditions; they do not promise a maximum length for every
+incident or recover this solution's dependencies. Do not multiply published SLA
+percentages as though correlated regional failures were independent.
+
+**Decision rule:** if the business requires continued governed AI access while
+the primary regional path is unavailable, a single-region gateway design does
+not meet that requirement. Choose a tested multiregion gateway design with
+independent usable dependencies, or document the unmet requirement and explicit
+risk acceptance. The independent-stack reference design below additionally
+addresses release isolation; it is not the only valid regional-resilience option.
 
 ## Benefits of independent regional stacks
 
@@ -66,10 +311,12 @@ These benefits do not protect against every common-mode failure. Shared identity
 DNS, certificates, global routing, or the same faulty policy deployed everywhere
 can still affect both regions.
 
-## Required end-to-end design
+## Reference end-to-end design
 
-The proposed topology below shows **active/passive** operation. Each regional
-Application Gateway is a separate Azure resource, not APIM's built-in API gateway.
+The illustrative topology below shows **active/passive** operation. East US and
+West US are example regions, not a statement of deployed resources or a required
+region pair. Each regional Application Gateway is a separate Azure resource, not
+APIM's built-in API gateway.
 
 [![Two-region APIM architecture: Front Door routes to independent East US and West US stacks, each with Application Gateway WAF, APIM, and Foundry.](images/apim-regional-redundancy.svg)](images/apim-regional-redundancy.svg)
 
@@ -276,7 +523,8 @@ plane is unavailable; control-plane and request-path health are different.
 Both regional Application Gateways belong to **one Front Door origin group**.
 For new requests without an existing affinity binding, Front Door filters by
 enabled/healthy origins, then priority, then latency tolerance, then weight.
-This guide proposes Front Door Standard or Premium, not Front Door (classic).
+This reference design uses Front Door Standard or Premium, not Front Door
+(classic).
 
 | Operating mode | East US origin | West US origin | Behavior |
 |---|---|---|---|
@@ -284,11 +532,10 @@ This guide proposes Front Door Standard or Premium, not Front Door (classic).
 | Active/active | Priority `1`, chosen weight | Priority `1`, chosen weight | Both can serve; latency eligibility and weights influence distribution, not an unconditional exact percentage. |
 | Blue/green cutover to West | Priority `2` | Priority `1` | New traffic prefers validated West; retain East for draining and rollback. |
 
-These are proposed Bicep-owned routing settings applied through `azd provision`,
-not an implemented mode selector. Configure health probes and latency tolerance
-alongside the priorities and weights. If every origin is unhealthy, Front Door
-can still distribute requests across the origins; probes are not a fail-closed
-availability guarantee.
+Manage these example routing settings declaratively alongside health probes and
+latency tolerance; the Bicep/azd workflow uses `azd provision`. If every origin is
+unhealthy, Front Door can still distribute requests across the origins; probes
+are not a fail-closed availability guarantee.
 
 Each regional path needs its own VNet, subnets, egress, private endpoints, and DNS
 resolution that remain usable without the other region. Adding only a second APIM
@@ -296,8 +543,8 @@ while retaining a primary-region networking dependency would leave a DR gap.
 
 In this topology, Front Door's origins are the public HTTPS listeners on the
 regional Application Gateways, not the internal APIM addresses. Application
-Gateway is retained to match this repository's internal-VNet APIM ingress design;
-it is not a universal requirement for every Front Door/APIM architecture.
+Gateway illustrates an ingress option for internal-VNet APIM; it is not a
+universal requirement for every Front Door/APIM architecture.
 Design origin access restrictions, TLS, probe paths, and streaming timeouts
 explicitly.
 
@@ -349,11 +596,10 @@ when it exercises the intended checks correctly. Front Door's probe is distinct
 from Application Gateway's own backend probe: APIM can be reachable to Application
 Gateway while a representative policy path fails readiness.
 
-The repository's current Application Gateway probe targets APIM's built-in
-`/status-0123456789abcdef` endpoint in
-[`waf-appgw.bicep`](infrastructure/bicep/waf-appgw.bicep). That is gateway liveness,
-not evidence that application policies or Foundry calls succeed. This guide
-proposes a separate policy-aware readiness path; none is implemented here.
+A probe that targets APIM's built-in `/status-0123456789abcdef` endpoint checks
+gateway liveness, not whether application policies or Foundry calls succeed.
+Where policy-aware health routing is required, design and validate a separate
+readiness path rather than treating liveness as proof of end-to-end health.
 
 ### Design a meaningful readiness contract
 
@@ -378,12 +624,13 @@ authorization can pass a basic probe while failing the release gate.
 Use representative **product-scoped** subscription keys when testing tier policies.
 APIM documentation notes that API-scoped, all-APIs, and built-in all-access
 subscriptions do not apply product policies. A successful administrator-key test
-therefore does not establish that Bronze, Silver, and Gold callers are healthy.
+therefore does not establish that callers using product-tier subscriptions are
+healthy.
 
 Front Door does not automatically consume synthetic-test results or monitoring
 alerts. A design that aggregates those results into readiness needs an explicit,
 secured regional mechanism with freshness checks; stale success must not mean
-indefinite readiness. Such a mechanism is not implemented in this repository.
+indefinite readiness. Implement and validate that integration explicitly.
 Alternatively, failed checks can block promotion and trigger operator-controlled
 routing rollback through the declared deployment workflow.
 
@@ -459,12 +706,34 @@ Validate regional model/version availability and data-residency requirements,
 including the selected Foundry deployment type; an account's region alone is not
 a complete statement of where a model processes data.
 
-All infrastructure, routing, policy, and RBAC changes must be declared in the
-owning Bicep templates and applied through `azd provision`, not patched through
-the Portal or mutating `az` commands. This guide changes documentation only; the
-second regional stack and its release automation remain to be implemented.
+Use version-controlled, declarative changes for infrastructure, routing,
+policies, and RBAC. For the Bicep/azd workflow illustrated here, declare changes
+in the owning Bicep templates and apply them through `azd provision`, not through
+Portal edits or mutating `az` commands. Architecture diagrams and example
+settings are not evidence of deployment or operational readiness.
 
 ## Microsoft references
+
+### Single-region risks, dependencies, and recovery
+
+- [APIM reliability: built-in redundancy, automatic/manual zone support, regional failures, capacity, and maintenance][ms-apim-reliability]
+- [APIM scaling: workload-dependent throughput and infrastructure update duration][ms-apim-scaling]
+- [APIM backup/restore coverage, exclusions, and 30-day expiration][ms-apim-backup]
+- [APIM managed identity lifecycle and permissions][ms-apim-identity]
+- [Application Gateway v2 reliability and regional failure boundary][ms-appgw-reliability]
+- [Private endpoint region, VNet placement, and DNS considerations][ms-private-endpoints]
+- [Application Gateway certificate retrieval, local installation, and rotation][ms-appgw-certificates]
+- [Disabled listeners: configuration errors versus transient vault connectivity][ms-appgw-listeners]
+- [Key Vault zone redundancy and best-effort regional recovery][ms-keyvault-reliability]
+- [Foundry high availability, stateful dependencies, and recovery responsibilities][ms-foundry-resilience]
+- [Foundry quota scope and subscription-level pooling rollout][ms-foundry-quotas]
+- [Foundry deployment types and regional access-path caveats][ms-model-deployments]
+- [Foundry stateful features, data processing, and residency][ms-foundry-privacy]
+- [Log Analytics workspace replication and Application Insights/alerting limitations][ms-log-replication]
+- [Transient faults, bounded retries, backoff, jitter, and idempotency][ms-transient-faults]
+- [Workload reliability targets: SLO, SLA, RTO, and RPO][ms-reliability-targets]
+
+### Multiregion routing, release isolation, and probes
 
 - [Front Door routing order, priority, weights, latency tolerance, and session affinity](https://learn.microsoft.com/en-us/azure/frontdoor/routing-methods)
 - [Front Door FAQ: configuration propagation and connection-draining limitations](https://learn.microsoft.com/en-us/azure/frontdoor/front-door-faq)
@@ -475,3 +744,20 @@ second regional stack and its release automation remain to be implemented.
 - [APIM multi-region deployment and configuration synchronization](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-deploy-multi-region)
 - [APIM policy scopes and runtime processing](https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-policies)
 - [Front Door health probes, HTTP status rules, and all-origins-unhealthy behavior](https://learn.microsoft.com/en-us/azure/frontdoor/health-probes)
+
+[ms-apim-reliability]: https://learn.microsoft.com/en-us/azure/reliability/reliability-api-management
+[ms-apim-scaling]: https://learn.microsoft.com/en-us/azure/api-management/upgrade-and-scale
+[ms-apim-backup]: https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-disaster-recovery-backup-restore
+[ms-apim-identity]: https://learn.microsoft.com/en-us/azure/api-management/api-management-howto-use-managed-service-identity
+[ms-appgw-reliability]: https://learn.microsoft.com/en-us/azure/reliability/reliability-application-gateway-v2
+[ms-private-endpoints]: https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview
+[ms-appgw-certificates]: https://learn.microsoft.com/en-us/azure/application-gateway/key-vault-certs
+[ms-appgw-listeners]: https://learn.microsoft.com/en-us/troubleshoot/azure/application-gateway/disabled-listeners
+[ms-keyvault-reliability]: https://learn.microsoft.com/en-us/azure/reliability/reliability-key-vault
+[ms-foundry-resilience]: https://learn.microsoft.com/en-us/azure/foundry/how-to/high-availability-resiliency
+[ms-foundry-quotas]: https://learn.microsoft.com/en-us/azure/foundry/openai/quotas-limits
+[ms-model-deployments]: https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/deployment-types
+[ms-foundry-privacy]: https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/openai/data-privacy
+[ms-log-replication]: https://learn.microsoft.com/en-us/azure/azure-monitor/logs/workspace-replication
+[ms-transient-faults]: https://learn.microsoft.com/en-us/azure/well-architected/design-guides/handle-transient-faults
+[ms-reliability-targets]: https://learn.microsoft.com/en-us/azure/well-architected/reliability/metrics
